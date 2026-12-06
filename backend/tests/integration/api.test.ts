@@ -6,6 +6,10 @@ import type { LabDefinition } from '../../src/labs/types.js';
 import { hashPassword } from '../../src/security/password.js';
 import { startServer, TEST_PASSWORD, type TestServer } from '../helpers.js';
 
+import {
+  createSessionToken
+} from '../../src/security/session.js';
+
 let srv: TestServer;
 before(async () => {
   srv = await startServer();
@@ -506,4 +510,160 @@ describe('Extensibilidad (RNF-10)', () => {
       await s2.close();
     }
   });
+});
+
+describe('Limitación de solicitudes', () => {
+
+  test('CP-32 las cookies falsas y las IP declaradas por el cliente no evaden el límite', async () => {
+
+    const c = srv.client();
+
+    for (let i = 0; i < 300; i++) {
+
+      c.cookie = `sl_session=falsa-${i}`;
+
+      const r = await c.request(
+        'GET',
+        '/api/auth/me',
+        undefined,
+        {
+          'X-Forwarded-For': `192.0.2.${(i % 254) + 1}`
+        }
+      );
+
+      assert.equal(r.status, 401);
+    }
+
+    c.cookie = '';
+
+    const r = await c.get('/api/auth/me');
+
+    assert.equal(r.status, 429);
+    assert.equal(r.body.code, 'rate_limited');
+    assert.ok(Number(r.headers.get('retry-after')) > 0);
+
+  });
+
+
+  test('CP-33 el límite pertenece al usuario y no al token de sesión', async () => {
+
+    const email = 'limit33@fidelitas.ac.cr';
+
+    const a = await srv.createUser(
+      email,
+      'estudiante'
+    );
+
+    const b = await srv.createUser(
+      'limit34@fidelitas.ac.cr',
+      'estudiante'
+    );
+
+    const user = await srv.repo.findUserByEmail(email);
+
+    assert.ok(user);
+
+    // Segundo token legítimo de la misma cuenta.
+    const secondToken = createSessionToken(
+      {
+        sub: user.id,
+        role: user.role
+      },
+      srv.ctx.config.sessionSecret,
+      srv.ctx.config.sessionTtlMinutes + 1
+    );
+
+    const secondSession = srv.client();
+
+    secondSession.cookie = `sl_session=${secondToken}`;
+
+    assert.notEqual(a.cookie, secondSession.cookie);
+
+    for (let i = 0; i < 300; i++) {
+
+      const r = await a.get('/api/auth/me');
+
+      assert.equal(r.status, 200);
+
+    }
+
+    // La primera sesión agotó el límite.
+    assert.equal(
+      (await a.get('/api/auth/me')).status,
+      429
+    );
+
+    // Otro token de la misma cuenta comparte el límite.
+    assert.equal(
+      (await secondSession.get('/api/auth/me')).status,
+      429
+    );
+
+    // Otro usuario conserva su propio límite.
+    assert.equal(
+      (await b.get('/api/auth/me')).status,
+      200
+    );
+
+  });
+
+
+  test('CP-34 el inicio de sesión tiene un límite general por IP', async () => {
+
+    const c = srv.client();
+
+    for (let i = 0; i < 100; i++) {
+
+      const r = await c.post('/api/auth/login', {
+        email: `intento${i}@fidelitas.ac.cr`
+      });
+
+      // Solicitud incompleta: no contiene contraseña.
+      assert.equal(r.status, 400);
+
+    }
+
+    const r = await c.post('/api/auth/login', {
+      email: 'otro@fidelitas.ac.cr',
+      password: 'Clave-incorrecta-2026'
+    });
+
+    assert.equal(r.status, 429);
+    assert.equal(r.body.code, 'rate_limited');
+
+  });
+
+
+  test('CP-35 el correo se normaliza antes de contabilizar los intentos', async () => {
+
+    const c = srv.client();
+
+    const emails = [
+      'victima@fidelitas.ac.cr',
+      'VICTIMA@fidelitas.ac.cr',
+      ' victima@fidelitas.ac.cr',
+      'victima@fidelitas.ac.cr ',
+      ' Victima@Fidelitas.ac.cr '
+    ];
+
+    for (const email of emails) {
+
+      const r = await c.login(
+        email,
+        'Clave-incorrecta-2026'
+      );
+
+      assert.equal(r.status, 401);
+
+    }
+
+    const r = await c.login(
+      'victima@fidelitas.ac.cr',
+      'Clave-incorrecta-2026'
+    );
+
+    assert.equal(r.status, 429);
+
+  });
+
 });

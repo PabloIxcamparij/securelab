@@ -13,7 +13,12 @@ import { labRoutes, moduleRoutes } from './routes/modules.js';
 import { adminRoutes, progressRoutes } from './routes/progressAdmin.js';
 import { securityHeaders } from './security/headers.js';
 import { rateLimit } from './security/rateLimit.js';
-import { parseCookies, SESSION_COOKIE } from './security/session.js';
+
+import {
+  parseCookies,
+  SESSION_COOKIE,
+  verifySessionToken
+} from './security/session.js';
 
 export interface AppContext {
   repo: Repository;
@@ -42,23 +47,46 @@ export async function createApp(opts: {
 
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  app.set('trust proxy', false);
   app.use(securityHeaders(opts.config.env === 'production'));
   app.use(express.json({ limit: '16kb' }));
   app.use('/api', originCheck(opts.config));
 
   // Límite por sesión (o por IP si no hay sesión): en un aula todos comparten la IP del NAT
   // institucional, así que limitar solo por IP bloquearía al grupo completo.
+  // Limitación por usuario con token verificado o por dirección IP.
+  // Una cookie inválida nunca genera un identificador independiente.
   const apiLimiter = rateLimit({
     windowMs: 60 * 1000,
     max: 300,
+
     key: (req) => {
-      const sid = parseCookies(req.headers.cookie)[SESSION_COOKIE];
-      return sid ? `s:${sid.slice(-24)}` : `ip:${req.ip}`;
+
+      const token = parseCookies(
+        req.headers.cookie
+      )[SESSION_COOKIE];
+
+      const claims = verifySessionToken(
+        token,
+        ctx.config.sessionSecret
+      );
+
+      if (claims) {
+        return `user:${claims.sub}`;
+      }
+
+      return `ip:${req.ip ?? 'unknown'}`;
     },
+
+    message: 'Demasiadas solicitudes. Intente nuevamente en unos segundos.'
   });
+
   ctx.limiters.push(apiLimiter);
   app.use('/api', apiLimiter);
+
+  // Procesamiento y validación de solicitudes.
+  app.use(express.json({ limit: '16kb' }));
+  app.use('/api', originCheck(opts.config));
 
   app.get('/api/health', async (_req, res) => {
     const db = await ctx.repo.ping();
