@@ -12,6 +12,7 @@ import {
   type User,
   type UserWithHash,
   type StudentTracking,
+  type SessionRecord,
 } from '../domain.js';
 
 const FIELD: Record<ProgressStep, keyof ProgressRow> = {
@@ -27,6 +28,79 @@ export class MemoryRepository implements Repository {
   private modules = new Map<string, ModuleRow>();
   private progress = new Map<string, ProgressRow>();
   private auditRows: AuditRow[] = [];
+
+  private sessions = new Map<
+    string,
+    SessionRecord & { revokedAt: string | null }
+  >();
+
+
+  // ============================================================
+  // GESTIÓN DE SESIONES
+  // ============================================================
+
+  async createSession(session: SessionRecord): Promise<void> {
+
+    // Eliminar sesiones vencidas para evitar acumulación en memoria.
+    for (const [id, stored] of this.sessions) {
+      if (Date.parse(stored.expiresAt) <= Date.now()) {
+        this.sessions.delete(id);
+      }
+    }
+
+    if (this.sessions.has(session.id)) {
+      throw new DuplicateError('session');
+    }
+
+    if (!this.users.some((u) => u.id === session.userId)) {
+      throw new Error('El usuario de la sesión no existe.');
+    }
+
+    this.sessions.set(session.id, {
+      ...session,
+      revokedAt: null,
+    });
+  }
+
+  async findSessionUser(
+    sessionId: string,
+    userId: number
+  ): Promise<User | null> {
+
+    const session = this.sessions.get(sessionId);
+
+    if (
+      !session ||
+      session.userId !== userId ||
+      session.revokedAt !== null ||
+      Date.parse(session.expiresAt) <= Date.now()
+    ) {
+      return null;
+    }
+
+    return this.findUserById(userId);
+  }
+
+  async revokeSession(
+    sessionId: string,
+    userId: number
+  ): Promise<boolean> {
+
+    const session = this.sessions.get(sessionId);
+
+    if (
+      !session ||
+      session.userId !== userId ||
+      session.revokedAt !== null ||
+      Date.parse(session.expiresAt) <= Date.now()
+    ) {
+      return false;
+    }
+
+    session.revokedAt = new Date().toISOString();
+
+    return true;
+  }
 
   async createUser(input: { email: string; displayName: string; passwordHash: string; role: Role }): Promise<User> {
     if (this.users.some((u) => u.email === input.email)) throw new DuplicateError('email');

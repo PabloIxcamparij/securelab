@@ -3,9 +3,17 @@ import { Router } from 'express';
 import { DuplicateError, HttpError } from '../domain.js';
 import { getDummyHash, hashPassword, verifyPassword } from '../security/password.js';
 import { rateLimit } from '../security/rateLimit.js';
-import { clearSessionCookie, createSessionToken, sessionCookie } from '../security/session.js';
 import { asObject, requireString, validateDisplayName, validateEmail, validateNewPassword } from '../validation.js';
 import type { AppContext } from '../app.js';
+import {
+  clearSessionCookie,
+  createSessionToken,
+  sessionCookie,
+  parseCookies,
+  SESSION_COOKIE,
+  verifySessionToken,
+} from '../security/session.js';
+
 
 export function authRoutes(ctx: AppContext): Router {
   const { repo, config } = ctx;
@@ -41,7 +49,7 @@ export function authRoutes(ctx: AppContext): Router {
 
       const email =
         normalizedEmail.length > 0 &&
-        normalizedEmail.length <= 254
+          normalizedEmail.length <= 254
           ? normalizedEmail
           : 'invalid-email';
 
@@ -135,15 +143,14 @@ export function authRoutes(ctx: AppContext): Router {
 
       const found = await repo.findUserByEmail(email);
 
-      // Se verifica contra un hash ficticio si el usuario no existe,
-      // reduciendo las diferencias de tiempo de respuesta.
       const ok = await verifyPassword(
         password,
         found?.passwordHash ??
-          (await getDummyHash(config.scryptN))
+        (await getDummyHash(config.scryptN))
       );
 
       if (!found || !ok) {
+
         await repo.audit({
           userId: found?.id ?? null,
           action: 'auth.login.failure',
@@ -158,6 +165,7 @@ export function authRoutes(ctx: AppContext): Router {
         );
       }
 
+      // Generar un token con identificador único de sesión.
       const token = createSessionToken(
         {
           sub: found.id,
@@ -167,6 +175,34 @@ export function authRoutes(ctx: AppContext): Router {
         config.sessionTtlMinutes
       );
 
+      const claims = verifySessionToken(
+        token,
+        config.sessionSecret
+      );
+
+      if (!claims) {
+        throw new HttpError(
+          500,
+          'No fue posible generar la sesión.',
+          'session_error'
+        );
+      }
+
+      // Registrar la sesión antes de entregar la cookie.
+      await repo.createSession({
+        id: claims.sid,
+        userId: found.id,
+        expiresAt: new Date(
+          claims.exp * 1000
+        ).toISOString(),
+      });
+
+      await repo.audit({
+        userId: found.id,
+        action: 'auth.login.success',
+        ip: req.ip,
+      });
+
       res.setHeader(
         'Set-Cookie',
         sessionCookie(
@@ -175,12 +211,6 @@ export function authRoutes(ctx: AppContext): Router {
           secureCookie
         )
       );
-
-      await repo.audit({
-        userId: found.id,
-        action: 'auth.login.success',
-        ip: req.ip,
-      });
 
       const { passwordHash: _omit, ...user } = found;
 
@@ -193,6 +223,37 @@ export function authRoutes(ctx: AppContext): Router {
   // ============================================================
 
   router.post('/logout', async (req, res) => {
+
+    const token = parseCookies(
+      req.headers.cookie
+    )[SESSION_COOKIE];
+
+    const claims = verifySessionToken(
+      token,
+      config.sessionSecret
+    );
+
+    if (claims) {
+
+      // Revocar exclusivamente la sesión actual.
+      const revoked = await repo.revokeSession(
+        claims.sid,
+        claims.sub
+      );
+
+      if (revoked) {
+
+        await repo.audit({
+          userId: claims.sub,
+          action: 'auth.logout',
+          ip: req.ip,
+        });
+
+      }
+    }
+
+    // Eliminar la cookie incluso si ya había vencido
+    // o la sesión había sido revocada anteriormente.
     res.setHeader(
       'Set-Cookie',
       clearSessionCookie(secureCookie)

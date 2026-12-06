@@ -71,11 +71,18 @@ export async function createApp(opts: {
         ctx.config.sessionSecret
       );
 
-      if (claims) {
-        return `user:${claims.sub}`;
-      }
+      const identity = claims
+        ? `user:${claims.sub}`
+        : `ip:${req.ip ?? 'unknown'}`;
 
-      return `ip:${req.ip ?? 'unknown'}`;
+      // El cierre de sesión dispone de un contador independiente.
+      const isLogout =
+        req.method === 'POST' &&
+        req.path === '/auth/logout';
+
+      return isLogout
+        ? `logout:${identity}`
+        : identity;
     },
 
     message: 'Demasiadas solicitudes. Intente nuevamente en unos segundos.'

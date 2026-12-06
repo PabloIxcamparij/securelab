@@ -4,15 +4,57 @@ import type { AppConfig } from './config.js';
 import { HttpError, type Repository, type Role } from './domain.js';
 import { parseCookies, SESSION_COOKIE, verifySessionToken } from './security/session.js';
 
-/** Carga el usuario de la sesión. El rol se lee de la base, no del token, por si cambió. */
-export function authenticate(repo: Repository, config: AppConfig) {
-  return async (req: Request, _res: Response, next: NextFunction) => {
-    const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
-    const claims = verifySessionToken(token, config.sessionSecret);
-    if (!claims) return next(new HttpError(401, 'Debe iniciar sesión.', 'unauthenticated'));
-    const user = await repo.findUserById(claims.sub);
-    if (!user) return next(new HttpError(401, 'La sesión ya no es válida.', 'unauthenticated'));
+/**
+ * Verifica la firma, vigencia y estado de la sesión.
+ * El rol se recupera del repositorio.
+ */
+export function authenticate(
+  repo: Repository,
+  config: AppConfig
+) {
+
+  return async (
+    req: Request,
+    _res: Response,
+    next: NextFunction
+  ) => {
+
+    const token = parseCookies(
+      req.headers.cookie
+    )[SESSION_COOKIE];
+
+    const claims = verifySessionToken(
+      token,
+      config.sessionSecret
+    );
+
+    if (!claims) {
+      return next(
+        new HttpError(
+          401,
+          'Debe iniciar sesión.',
+          'unauthenticated'
+        )
+      );
+    }
+
+    const user = await repo.findSessionUser(
+      claims.sid,
+      claims.sub
+    );
+
+    if (!user) {
+      return next(
+        new HttpError(
+          401,
+          'La sesión ha expirado o ya no es válida.',
+          'unauthenticated'
+        )
+      );
+    }
+
     req.user = user;
+
     next();
   };
 }

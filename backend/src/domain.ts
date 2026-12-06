@@ -71,6 +71,12 @@ export class HttpError extends Error {
   }
 }
 
+export interface SessionRecord {
+  id: string;
+  userId: number;
+  expiresAt: string;
+}
+
 export interface Repository {
   createUser(input: { email: string; displayName: string; passwordHash: string; role: Role; teacherId: number | null }): Promise<User>;
   findUserByEmail(email: string): Promise<UserWithHash | null>;
@@ -90,6 +96,20 @@ export interface Repository {
   getStudentTracking(
     teacherId: number | null
   ): Promise<StudentTracking[]>;
+
+  // Gestión de sesiones.
+  createSession(session: SessionRecord): Promise<void>;
+
+  findSessionUser(
+    sessionId: string,
+    userId: number
+  ): Promise<User | null>;
+
+  revokeSession(
+    sessionId: string,
+    userId: number
+  ): Promise<boolean>;
+
 
   audit(entry: AuditEntry): Promise<void>;
   listAudit(limit: number): Promise<AuditRow[]>;

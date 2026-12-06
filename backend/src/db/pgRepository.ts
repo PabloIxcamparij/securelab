@@ -13,6 +13,7 @@ import {
   type User,
   type UserWithHash,
   type StudentTracking,
+  type SessionRecord,
 } from '../domain.js';
 
 // Lista de permitidos: el nombre de columna sale de este mapa fijo, nunca de la petición.
@@ -55,6 +56,74 @@ const toProgress = (r: Row): ProgressRow => ({
 // 
 export class PgRepository implements Repository {
   constructor(private pool: pg.Pool) { }
+
+
+  // ============================================================
+  // GESTIÓN DE SESIONES
+  // ============================================================
+
+  async createSession(session: SessionRecord): Promise<void> {
+
+    await this.pool.query(
+      `INSERT INTO sessions (
+      id,
+      user_id,
+      expires_at
+    )
+    VALUES ($1, $2, $3)`,
+      [
+        session.id,
+        session.userId,
+        session.expiresAt,
+      ]
+    );
+  }
+
+  async findSessionUser(
+    sessionId: string,
+    userId: number
+  ): Promise<User | null> {
+
+    const { rows } = await this.pool.query(
+      `SELECT
+        u.id,
+        u.email,
+        u.display_name,
+        u.role,
+        u.created_at,
+        u.teacher_id
+     FROM sessions s
+     INNER JOIN users u
+        ON u.id = s.user_id
+     WHERE s.id = $1
+       AND s.user_id = $2
+       AND s.revoked_at IS NULL
+       AND s.expires_at > now()`,
+      [sessionId, userId]
+    );
+
+    return rows[0]
+      ? toUser(rows[0])
+      : null;
+  }
+
+  async revokeSession(
+    sessionId: string,
+    userId: number
+  ): Promise<boolean> {
+
+    const result = await this.pool.query(
+      `UPDATE sessions
+     SET revoked_at = now()
+     WHERE id = $1
+       AND user_id = $2
+       AND revoked_at IS NULL
+       AND expires_at > now()`,
+      [sessionId, userId]
+    );
+
+    return (result.rowCount ?? 0) > 0;
+  }
 
   /*
   Metodo para asignar un docente a un estudiante.
@@ -139,6 +208,8 @@ export class PgRepository implements Repository {
         student.progress.push(toProgress(row));
       }
     }
+
+
 
     return [...students.values()];
   }

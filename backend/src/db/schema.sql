@@ -60,3 +60,19 @@ CREATE TABLE IF NOT EXISTS audit_log (
 
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_progress_user ON module_progress (user_id);
+
+-- Sesiones individuales y revocación de tokens de autenticación.
+CREATE TABLE IF NOT EXISTS sessions (
+    id          UUID PRIMARY KEY,
+    user_id     INTEGER NOT NULL
+                REFERENCES users(id) ON DELETE CASCADE,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at  TIMESTAMPTZ NOT NULL,
+    revoked_at  TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user
+ON sessions (user_id);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_expiration
+ON sessions (expires_at);
