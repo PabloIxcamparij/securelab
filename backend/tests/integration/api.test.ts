@@ -575,10 +575,15 @@ describe('Limitación de solicitudes', () => {
 
     const secondSession = srv.client();
 
-    secondSession.cookie = `sl_session=${secondToken}`;
+    assert.equal(
+      (await secondSession.login(email)).status,
+      200
+    );
 
-    assert.notEqual(a.cookie, secondSession.cookie);
-
+    assert.notEqual(
+      a.cookie,
+      secondSession.cookie
+    );
     for (let i = 0; i < 300; i++) {
 
       const r = await a.get('/api/auth/me');
@@ -664,6 +669,166 @@ describe('Limitación de solicitudes', () => {
 
     assert.equal(r.status, 429);
 
+  });
+
+});
+
+describe('Revocación de sesiones', () => {
+
+  test('CP-36 un token revocado no puede reutilizarse', async () => {
+
+    const c = await srv.createUser(
+      'logout36@fidelitas.ac.cr',
+      'estudiante'
+    );
+
+    const oldCookie = c.cookie;
+
+    assert.ok(oldCookie);
+
+    assert.equal(
+      (await c.get('/api/auth/me')).status,
+      200
+    );
+
+    const logout = await c.post('/api/auth/logout');
+
+    assert.equal(logout.status, 204);
+
+    assert.match(
+      logout.headers.get('set-cookie') ?? '',
+      /Max-Age=0/
+    );
+
+    assert.equal(c.cookie, '');
+
+    // Intentar reutilizar la cookie anterior.
+    c.cookie = oldCookie;
+
+    assert.equal(
+      (await c.get('/api/auth/me')).status,
+      401
+    );
+
+    assert.equal(
+      (await c.get('/api/modules')).status,
+      401
+    );
+
+    assert.equal(
+      (await c.get('/api/progress')).status,
+      401
+    );
+
+    const audit = await srv.repo.listAudit(20);
+
+    assert.ok(
+      audit.some((a) => a.action === 'auth.logout')
+    );
+  });
+
+
+  test('CP-37 cerrar una sesión no invalida las demás', async () => {
+
+    const email = 'logout37@fidelitas.ac.cr';
+
+    const a = await srv.createUser(
+      email,
+      'estudiante'
+    );
+
+    const b = srv.client();
+
+    assert.equal(
+      (await b.login(email)).status,
+      200
+    );
+
+    assert.notEqual(a.cookie, b.cookie);
+
+    const oldCookie = a.cookie;
+
+    assert.equal(
+      (await a.post('/api/auth/logout')).status,
+      204
+    );
+
+    a.cookie = oldCookie;
+
+    assert.equal(
+      (await a.get('/api/auth/me')).status,
+      401
+    );
+
+    // La segunda sesión permanece activa.
+    assert.equal(
+      (await b.get('/api/auth/me')).status,
+      200
+    );
+  });
+
+
+  test('CP-38 un token firmado sin sesión registrada es rechazado', async () => {
+
+    const email = 'logout38@fidelitas.ac.cr';
+
+    await srv.createUser(email, 'estudiante');
+
+    const user = await srv.repo.findUserByEmail(email);
+
+    assert.ok(user);
+
+    const token = createSessionToken(
+      {
+        sub: user.id,
+        role: user.role,
+      },
+      srv.ctx.config.sessionSecret,
+      srv.ctx.config.sessionTtlMinutes
+    );
+
+    const c = srv.client();
+
+    c.cookie = `sl_session=${token}`;
+
+    assert.equal(
+      (await c.get('/api/auth/me')).status,
+      401
+    );
+  });
+
+
+  test('CP-39 permite cerrar sesión después de alcanzar el límite de solicitudes', async () => {
+
+    const c = await srv.createUser(
+      'logout39@fidelitas.ac.cr',
+      'estudiante'
+    );
+
+    for (let i = 0; i < 300; i++) {
+
+      assert.equal(
+        (await c.get('/api/auth/me')).status,
+        200
+      );
+    }
+
+    assert.equal(
+      (await c.get('/api/auth/me')).status,
+      429
+    );
+
+    // El cierre de sesión utiliza un contador independiente.
+    assert.equal(
+      (await c.post('/api/auth/logout')).status,
+      204
+    );
+
+    // Repetir el cierre sin una sesión activa es válido.
+    assert.equal(
+      (await c.post('/api/auth/logout')).status,
+      204
+    );
   });
 
 });

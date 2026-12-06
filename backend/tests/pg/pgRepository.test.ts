@@ -32,13 +32,24 @@ async function freshRepo(): Promise<PgRepository> {
 
     await client.query('SET LOCAL search_path TO public');
 
+
+    /*
+    * Eliminar todas las tablas existentes y recrear el esquema desde cero. Esto asegura que cada prueba comience con un estado limpio.
+    * Se utiliza 'SET LOCAL search_path TO public' para asegurarse de que las operaciones se realicen en el esquema público.
+    * Se utiliza 'BEGIN' y 'COMMIT' para envolver las operaciones en una transacción, lo que permite revertir los cambios si ocurre algún error.
+    * Se utiliza 'DROP TABLE IF EXISTS' para eliminar las tablas si existen, evitando errores si la tabla no existe.
+    * Se utiliza 'client.query(schema)' para ejecutar el script SQL que crea el esquema de la base de datos.
+    * Finalmente, se devuelve una nueva instancia de PgRepository utilizando el pool de conexiones.
+    */
+
     await client.query(`
-      DROP TABLE IF EXISTS
-        public.audit_log,
-        public.module_progress,
-        public.modules,
-        public.users
-    `);
+  DROP TABLE IF EXISTS
+    public.sessions,
+    public.audit_log,
+    public.module_progress,
+    public.modules,
+    public.users
+`);
 
     await client.query(schema);
 
@@ -48,7 +59,7 @@ async function freshRepo(): Promise<PgRepository> {
 
   } catch (error) {
 
-    await client.query('ROLLBACK').catch(() => {});
+    await client.query('ROLLBACK').catch(() => { });
 
     throw error;
 

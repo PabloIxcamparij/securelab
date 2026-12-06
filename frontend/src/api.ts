@@ -80,9 +80,12 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export const api = {
   me: () => request<{ user: User }>('GET', '/auth/me'),
+  
   login: (email: string, password: string) => request<{ user: User }>('POST', '/auth/login', { email, password }),
+  
   register: (displayName: string, email: string, password: string) =>
     request<{ user: User }>('POST', '/auth/register', { displayName, email, password }),
+  
   logout: () => request<void>('POST', '/auth/logout'),
 
   modules: () => request<{ modules: ModuleSummary[] }>('GET', '/modules'),
