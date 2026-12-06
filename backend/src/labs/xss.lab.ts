@@ -9,9 +9,14 @@ interface Comment {
   text: string;
 }
 
-interface XssState {
+interface XssScenario {
   comments: Comment[];
   nextId: number;
+}
+
+interface XssState {
+  vulnerable: XssScenario;
+  secure: XssScenario;
 }
 
 export function escapeHtml(value: string): string {
@@ -61,8 +66,26 @@ export function renderPage(state: XssState, mode: LabMode): string {
 <body><span class="tag">Modo ${mode === 'secure' ? 'seguro' : 'vulnerable'}</span>
 <h1>Comentarios del producto (datos ficticios)</h1>
 <ul>
-${renderComments(state.comments, mode)}
+${renderComments(state[mode].comments, mode)}
 </ul></body></html>`;
+}
+
+function createScenario(): XssScenario {
+  return {
+    nextId: 3,
+    comments: [
+      {
+        id: 1,
+        author: 'laura.ficticia',
+        text: 'Llegó en dos días, todo bien.',
+      },
+      {
+        id: 2,
+        author: 'pedro.ficticio',
+        text: 'Buena relación calidad-precio.',
+      },
+    ],
+  };
 }
 
 /**
@@ -118,16 +141,18 @@ export const xssLab: LabDefinition<XssState> = {
 
   createState() {
     return {
-      nextId: 3,
-      comments: [
-        { id: 1, author: 'laura.ficticia', text: 'Llegó en dos días, todo bien.' },
-        { id: 2, author: 'pedro.ficticio', text: 'Buena relación calidad-precio.' },
-      ],
+      vulnerable: createScenario(),
+      secure: createScenario(),
     };
   },
 
   snapshot(state) {
-    return { comments: state.comments.length };
+    return {
+      comments: {
+        vulnerable: state.vulnerable.comments.length,
+        secure: state.secure.comments.length,
+      },
+    };
   },
 
   run(state, mode: LabMode, input: string): LabRunResult {
@@ -139,7 +164,8 @@ export const xssLab: LabDefinition<XssState> = {
         exploited: false,
         blocked: true,
         httpStatus: 400,
-        summary: 'El comentario no puede estar vacío.' };
+        summary: 'El comentario no puede estar vacío.'
+      };
     }
     if (input.length > max) {
       return {
@@ -148,11 +174,28 @@ export const xssLab: LabDefinition<XssState> = {
         exploited: false,
         blocked: true,
         httpStatus: 400,
-        summary: `Entrada rechazada por validación: supera ${max} caracteres.` };
+        summary: `Entrada rechazada por validación: supera ${max} caracteres.`
+      };
     }
-    if (state.comments.length >= 30) state.comments.splice(2, 1); // límite de memoria del sandbox
-    const comment = { id: state.nextId++, author: 'usted', text: input };
-    state.comments.push(comment);
+
+
+    // Seleccionar exclusivamente el escenario correspondiente.
+    const scenario = state[mode];
+
+    // Limitar la cantidad de comentarios de cada escenario.
+    if (scenario.comments.length >= 30) {
+      scenario.comments.splice(2, 1);
+    }
+
+    const comment = {
+      id: scenario.nextId++,
+      author: 'usted',
+      text: input,
+    };
+
+    scenario.comments.push(comment);
+
+
     const html = renderComments([comment], mode);
     const active = ACTIVE_CONTENT.test(html);
     return {

@@ -92,12 +92,47 @@ describe('Laboratorio XSS (RF-05, CU-05)', () => {
     assert.equal(escapeHtml(`<a href="x" onclick='y'>&`), '&#60;a href&#61;&#34;x&#34; onclick&#61;&#39;y&#39;&#62;&#38;');
   });
 
-  test('la página segura muestra el script como texto; la vulnerable lo incluye', () => {
+  test('los escenarios XSS mantienen comentarios independientes', () => {
     const s = xssLab.createState();
-    xssLab.run(s, 'vulnerable', '<script>alert(1)</script>');
-    assert.ok(renderPage(s, 'vulnerable').includes('<script>alert(1)</script>'));
-    assert.ok(!renderPage(s, 'secure').includes('<script>alert(1)</script>'));
-    assert.ok(renderPage(s, 'secure').includes('&#60;script&#62;'));
+
+    const input = '<script>alert(1)</script>';
+
+    // Publicar exclusivamente en el modo vulnerable.
+    xssLab.run(s, 'vulnerable', input);
+
+    assert.equal(s.vulnerable.comments.length, 3);
+    assert.equal(s.secure.comments.length, 2);
+
+    assert.ok(
+      renderPage(s, 'vulnerable').includes(input)
+    );
+
+    assert.ok(
+      !renderPage(s, 'secure').includes('alert(1)')
+    );
+
+    // Publicar la misma entrada en el modo seguro.
+    xssLab.run(s, 'secure', input);
+
+    assert.equal(s.vulnerable.comments.length, 3);
+    assert.equal(s.secure.comments.length, 3);
+
+    assert.ok(
+      !renderPage(s, 'secure').includes(input)
+    );
+
+    assert.ok(
+      renderPage(s, 'secure').includes('&#60;script&#62;')
+    );
+
+    // Publicar un comentario exclusivo del modo seguro.
+    xssLab.run(s, 'secure', 'Comentario exclusivo seguro');
+
+    assert.ok(
+      !renderPage(s, 'vulnerable').includes(
+        'Comentario exclusivo seguro'
+      )
+    );
   });
 
   test('valida entradas vacías y longitud máxima', () => {
@@ -140,15 +175,34 @@ describe('Laboratorio de control de acceso (RF-06, CU-06)', () => {
 describe('Aislamiento de entornos (RNF-01, RN-04)', () => {
   test('cada usuario tiene su propio estado y el restablecimiento respeta el alcance', () => {
     const m = new SandboxManager();
+
     const a = m.get(1, xssLab);
     const b = m.get(2, xssLab);
+
     xssLab.run(a, 'vulnerable', '<script>alert(1)</script>');
-    assert.equal(a.comments.length, 3);
-    assert.equal(b.comments.length, 2, 'el ataque de A no aparece en el entorno de B');
+    xssLab.run(a, 'secure', 'Comentario seguro');
+
+    assert.equal(a.vulnerable.comments.length, 3);
+    assert.equal(a.secure.comments.length, 3);
+
+    assert.equal(b.vulnerable.comments.length, 2);
+    assert.equal(b.secure.comments.length, 2);
+
     m.get(1, sqliLab);
-    assert.equal(m.reset({ userId: 1, labKey: 'xss' }), 1);
-    assert.equal(m.get(1, xssLab).comments.length, 2, 'estado inicial restaurado');
-    assert.equal(m.get(2, xssLab).comments.length, 2);
+
+    assert.equal(
+      m.reset({ userId: 1, labKey: 'xss' }),
+      1
+    );
+
+    const restored = m.get(1, xssLab);
+
+    assert.equal(restored.vulnerable.comments.length, 2);
+    assert.equal(restored.secure.comments.length, 2);
+
+    assert.equal(m.get(2, xssLab).vulnerable.comments.length, 2);
+    assert.equal(m.get(2, xssLab).secure.comments.length, 2);
+
     assert.equal(m.reset(), 3);
     assert.equal(m.size(), 0);
   });

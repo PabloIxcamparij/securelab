@@ -236,18 +236,85 @@ describe('Simulaciones a través de la API (RF-04 a RF-07)', () => {
     assert.equal(s.body.result.exploited, false);
   });
 
-  test('CP-15 XSS: la página vulnerable se sirve en sandbox sin acceso a la sesión; la segura codifica', async () => {
-    const c = await srv.createUser('xss@fidelitas.ac.cr', 'estudiante');
-    await c.post('/api/labs/xss/run', { mode: 'vulnerable', input: '<script>alert(1)</script>' });
-    const vuln = await c.get('/api/labs/xss/page?mode=vulnerable');
+  test('CP-15 XSS: escenarios independientes, sandbox y codificación segura', async () => {
+
+    const c = await srv.createUser(
+      'xss@fidelitas.ac.cr',
+      'estudiante'
+    );
+
+    const input = '<script>alert(1)</script>';
+
+    // Ejecutar únicamente el modo vulnerable.
+    await c.post('/api/labs/xss/run', {
+      mode: 'vulnerable',
+      input,
+    });
+
+    const vuln = await c.get(
+      '/api/labs/xss/page?mode=vulnerable'
+    );
+
     assert.equal(vuln.status, 200);
-    assert.match(vuln.headers.get('content-security-policy')!, /^sandbox allow-scripts allow-modals;/);
-    assert.match(vuln.headers.get('content-security-policy')!, /default-src 'none'/);
-    assert.ok(vuln.text.includes('<script>alert(1)</script>'));
-    const safe = await c.get('/api/labs/xss/page?mode=secure');
-    assert.match(safe.headers.get('content-security-policy')!, /^sandbox;/);
-    assert.ok(!safe.text.includes('<script>alert(1)</script>'));
+
+    assert.match(
+      vuln.headers.get('content-security-policy')!,
+      /^sandbox allow-scripts allow-modals;/
+    );
+
+    assert.match(
+      vuln.headers.get('content-security-policy')!,
+      /default-src 'none'/
+    );
+
+    assert.ok(vuln.text.includes(input));
+
+    // El escenario seguro no debe contener el comentario.
+    const safeBefore = await c.get(
+      '/api/labs/xss/page?mode=secure'
+    );
+
+    assert.equal(safeBefore.status, 200);
+    assert.ok(!safeBefore.text.includes('alert(1)'));
+
+    // Ejecutar independientemente el modo seguro.
+    await c.post('/api/labs/xss/run', {
+      mode: 'secure',
+      input,
+    });
+
+    const safe = await c.get(
+      '/api/labs/xss/page?mode=secure'
+    );
+
+    assert.match(
+      safe.headers.get('content-security-policy')!,
+      /^sandbox;/
+    );
+
+    assert.ok(!safe.text.includes(input));
     assert.ok(safe.text.includes('&#60;script&#62;'));
+
+    // La comparación debe publicar una vez en cada escenario.
+    const comparison = await c.post('/api/labs/xss/compare', {
+      input: 'Comentario comparativo',
+    });
+
+    assert.equal(comparison.status, 200);
+
+    for (const mode of ['vulnerable', 'secure']) {
+
+      const page = await c.get(
+        `/api/labs/xss/page?mode=${mode}`
+      );
+
+      assert.equal(page.status, 200);
+
+      const occurrences =
+        page.text.match(/Comentario comparativo/g) ?? [];
+
+      assert.equal(occurrences.length, 1);
+    }
   });
 
   test('CP-16 control de acceso: 200 indebido en modo vulnerable, 403 en modo seguro', async () => {
