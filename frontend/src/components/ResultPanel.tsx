@@ -1,8 +1,9 @@
 import type { LabRunResult } from '../api';
 import { Alert, Badge, Card, CodeBlock } from './ui';
 import { RowsTable } from './RowsTable';
+import { ResultExplanation } from './ResultExplanation';
 
-export function ResultPanel({ result, moduleKey }: { result: LabRunResult; moduleKey: string }) {
+export function ResultPanel({ result, moduleKey, input, sampleLabel }: { result: LabRunResult; moduleKey: string; input: string; sampleLabel?: string }) {
   const tone = result.exploited ? 'border-red-300' : result.blocked ? 'border-emerald-300' : 'border-slate-200';
   return (
     <Card className={`space-y-3 border-2 ${tone}`}>
@@ -31,6 +32,7 @@ export function ResultPanel({ result, moduleKey }: { result: LabRunResult; modul
       </div>
 
       <p className="text-sm text-slate-800">{result.summary}</p>
+      <ResultExplanation moduleKey={moduleKey} result={result} input={input} sampleLabel={sampleLabel} />
 
       {result.operation && (
         <div>

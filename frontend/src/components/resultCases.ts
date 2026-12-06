@@ -1,0 +1,46 @@
+import type { LabRunResult } from '../api';
+import { lessonFor } from './learning';
+
+type Case = { title: string; vulnerable: string; secure: string; prevention: string; observation: string };
+const cases: Record<string, Record<string, Case>> = {
+  sqli: {
+    'Búsqueda legítima': { title: 'Consulta legítima', vulnerable: 'El término se concatena a la consulta. Una búsqueda normal puede funcionar aunque la implementación sea insegura.', secure: 'El término se vincula como parámetro y se conserva el filtro de productos visibles.', prevention: 'Parametrizar incluso las búsquedas habituales; no confiar en que la entrada sea benigna.', observation: 'Compara las filas y la consulta de ambos modos. Obtener el mismo resultado no demuestra que ambos sean seguros.' },
+    'Tautología': { title: 'Alteración de la condición SQL', vulnerable: 'La condición siempre verdadera puede alterar el filtro de visibilidad y permitir la lectura de productos ocultos.', secure: 'La expresión se procesa como texto de búsqueda, no como una condición lógica. El filtro de visibilidad permanece intacto.', prevention: 'Usar parámetros y conservar los filtros de negocio en la consulta fija.', observation: 'Busca registros confidenciales en las filas devueltas y verifica si aparecen solo en el modo vulnerable.' },
+    'UNION (extraer usuarios)': { title: 'Inyección mediante UNION', vulnerable: 'UNION combina resultados de consultas compatibles. En este laboratorio puede incorporar datos de usuarios ficticios a las columnas del catálogo.', secure: 'La consulta parametrizada no interpreta UNION como instrucción. Si la entrada supera el límite, se rechaza antes de consultar.', prevention: 'Parametrizar y limitar los privilegios de lectura a las tablas necesarias.', observation: 'Observa si las columnas de productos contienen datos ficticios de usuarios en lugar de productos.' },
+    'Error de sintaxis': { title: 'Divulgación de errores SQL', vulnerable: 'Una comilla puede romper la estructura de la consulta. Exponer el error interno revela detalles técnicos aunque no se extraigan filas.', secure: 'La comilla se procesa como un carácter del valor y no rompe la estructura SQL.', prevention: 'Parametrizar y devolver mensajes genéricos; guardar los detalles técnicos en registros internos.', observation: 'Compara el estado HTTP, el mensaje de error y la operación ejecutada. Un error expuesto no equivale a extracción de registros.' },
+  },
+  xss: {
+    'Comentario legítimo': { title: 'Publicación normal', vulnerable: 'El comentario se inserta directamente en HTML. El texto normal no demuestra explotación, pero la inserción sigue siendo insegura.', secure: 'El comentario se codifica antes de generar HTML y conserva su significado como texto.', prevention: 'Codificar todas las entradas al generar HTML, incluso las aparentemente inocuas.', observation: 'Compara el texto mostrado y el HTML emitido. Ambos modos pueden publicar correctamente un comentario legítimo.' },
+    'Script clásico': { title: 'XSS almacenado mediante script', vulnerable: 'El comentario se almacena y se emite como marcado activo. Al cargar el foro, el navegador puede ejecutar el script dentro del sandbox.', secure: 'La codificación convierte los delimitadores HTML en entidades y el navegador muestra el script como texto.', prevention: 'Codificar la salida según el contexto y aplicar CSP como protección adicional.', observation: 'Revisa el HTML emitido y la vista aislada. La detección de marcado activo no confirma por sí sola que el navegador haya ejecutado el script.' },
+    'Atributo de evento': { title: 'XSS mediante atributos de evento', vulnerable: 'Un manejador de evento puede ejecutar JavaScript sin una etiqueta script. El ejemplo intenta modificar visualmente el foro al producirse un error de imagen.', secure: 'El marcado codificado no crea un elemento de imagen ni un manejador de evento ejecutable.', prevention: 'Codificar la salida; no limitar la protección a buscar etiquetas script. Restringir scripts en línea mediante CSP.', observation: 'Observa si cambia el aspecto del foro vulnerable y si el modo seguro muestra el comentario como texto.' },
+    'Intento de robo de sesión': { title: 'Intento de lectura de cookies', vulnerable: 'El ejemplo intenta leer document.cookie dentro del foro aislado. El sandbox de origen opaco y HttpOnly protegen la cookie de sesión; detectar código activo no demuestra que se haya robado una sesión.', secure: 'La codificación impide que el comentario se interprete como script. CSP, sandbox y HttpOnly complementan esta defensa.', prevention: 'Codificar la salida, restringir scripts, proteger cookies con HttpOnly y aislar contenido no confiable.', observation: 'Comprueba el mensaje de la vista aislada. Una cookie vacía o bloqueada demuestra la limitación del acceso, no un robo exitoso.' },
+  },
+  access: {
+    'Factura propia': { title: 'Acceso legítimo a un recurso', vulnerable: 'Se entrega una factura que pertenece al usuario simulado. La respuesta correcta no demuestra que exista una comprobación de propiedad.', secure: 'La identidad autenticada coincide con el propietario y se autoriza la consulta.', prevention: 'Verificar propiedad y permisos en cada solicitud, incluso cuando se espera un acceso legítimo.', observation: 'Compara el HTTP 200 y los datos de la factura en ambos modos.' },
+    'Factura de otro cliente': { title: 'Acceso horizontal indebido (IDOR)', vulnerable: 'El recurso pertenece a otro cliente. Buscar solo por identificador puede entregar información de un usuario distinto.', secure: 'La comprobación de propiedad impide entregar una factura ajena y devuelve una denegación.', prevention: 'Aplicar autorización por objeto en el servidor utilizando la identidad autenticada.', observation: 'Compara el propietario de los datos devueltos y la respuesta HTTP 403 del modo seguro.' },
+    'Documento administrativo': { title: 'Acceso a información privilegiada', vulnerable: 'Un cliente intenta consultar un recurso administrativo confidencial. La falta de autorización puede exponer datos fuera de su nivel de acceso.', secure: 'El recurso no pertenece al cliente simulado; la comprobación de propiedad impide su entrega.', prevention: 'Verificar roles y permisos por recurso, aplicar mínimo privilegio y denegar por defecto.', observation: 'Distingue el acceso horizontal a otra factura del acceso a información administrativa; ambos requieren autorización.' },
+    'Id inexistente': { title: 'Recurso inexistente', vulnerable: 'La búsqueda no encuentra una factura con ese identificador. No se ha demostrado un acceso indebido.', secure: 'Tampoco existe un recurso que entregar. Una respuesta 404 no prueba por sí sola la autorización.', prevention: 'Validar identificadores, comprobar permisos y evitar revelar detalles innecesarios sobre recursos privados.', observation: 'Compara las respuestas 404. Utiliza una factura existente ajena para evaluar el control de propiedad.' },
+  },
+};
+
+export function explainResult(moduleKey: string, result: LabRunResult, input: string, sampleLabel?: string) {
+  const lesson = lessonFor(moduleKey);
+  const example = sampleLabel ? cases[moduleKey]?.[sampleLabel] : undefined;
+  const fallback = result.mode === 'secure' ? lesson?.prevention : lesson?.risk;
+  let reason = example?.[result.mode] ?? fallback ?? 'Consulta los controles descritos en la teoría del módulo.';
+  let observation = example?.observation ?? 'Compara el estado HTTP, la operación y los datos devueltos en ambos modos.';
+  let title = example?.title ?? 'Entrada personalizada';
+  if (result.httpStatus === 400) {
+    title = 'Entrada rechazada por validación';
+    reason = moduleKey === 'xss' ? (input.trim() === '' ? 'El comentario está vacío.' : 'La entrada no cumple los límites de validación del modo seleccionado.') : moduleKey === 'access' ? 'El identificador debe ajustarse al formato numérico permitido.' : 'La entrada no cumple las condiciones de validación de la búsqueda.';
+    observation = 'La ejecución fue rechazada antes de completar la operación. No debe confundirse con una explotación neutralizada.';
+  } else if (result.httpStatus === 404) {
+    reason = 'El recurso no existe. No se pudo evaluar la autorización de ese objeto.';
+  } else if (result.httpStatus === 500 && !result.exploited) {
+    title = 'Error interno de ejecución';
+    reason = 'El laboratorio no completó la operación. No se puede atribuir el fallo a un ataque exitoso.';
+    observation = 'Revisa el mensaje devuelto antes de repetir la prueba.';
+  }
+  const evidence = result.exploited ? (moduleKey === 'xss' ? 'Se detectó marcado activo; la ejecución real depende del navegador y sus restricciones.' : moduleKey === 'sqli' && result.error ? 'Se reportó exposición de un error interno.' : 'El laboratorio reportó una explotación.') : result.httpStatus === 400 ? 'Solicitud inválida.' : result.httpStatus === 404 ? 'Recurso no encontrado.' : result.httpStatus === 500 ? 'Fallo interno.' : result.blocked ? 'El laboratorio reportó un bloqueo.' : 'No se reportó explotación en esta ejecución.';
+  return { title, reason, observation, evidence, prevention: example?.prevention ?? lesson?.prevention ?? 'Consulta la teoría del módulo.' };
+}

@@ -9,6 +9,7 @@ interface LaboratoryTabProps {
   mode: LabMode;
   setMode: (mode: LabMode) => void;
   input: string;
+  executedInput: string;
   setInput: (input: string) => void;
   result: LabRunResult | null;
   comparison: LabComparison | null;
@@ -19,7 +20,7 @@ interface LaboratoryTabProps {
 }
 
 export function LaboratoryTab({
-  mod, moduleKey, mode, setMode, input, setInput,
+  mod, moduleKey, mode, setMode, input, setInput, executedInput,
   result, comparison, error, busy, run, compare,
 }: LaboratoryTabProps) {
   return (
@@ -85,11 +86,11 @@ export function LaboratoryTab({
 
       {error && <Alert tone="error">{error}</Alert>}
       {busy && <Spinner />}
-      {result && <ResultPanel result={result} moduleKey={moduleKey} />}
+      {result && <ResultPanel result={result} moduleKey={moduleKey} input={executedInput} sampleLabel={mod.input.samples.find(s => s.value === executedInput)?.label} />}
       {comparison && (
         <div className="grid gap-4 lg:grid-cols-2">
-          <ResultPanel result={comparison.vulnerable} moduleKey={moduleKey} />
-          <ResultPanel result={comparison.secure} moduleKey={moduleKey} />
+          <ResultPanel result={comparison.vulnerable} moduleKey={moduleKey} input={executedInput} sampleLabel={mod.input.samples.find(s => s.value === executedInput)?.label} />
+          <ResultPanel result={comparison.secure} moduleKey={moduleKey} input={executedInput} sampleLabel={mod.input.samples.find(s => s.value === executedInput)?.label} />
         </div>
       )}
     </div>

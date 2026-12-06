@@ -11,6 +11,7 @@ export function useModule(moduleKey: string) {
   const [tab, setTab] = useState<Tab>('laboratorio');
   const [mode, setMode] = useState<LabMode>('vulnerable');
   const [input, setInput] = useState('');
+  const [executedInput, setExecutedInput] = useState('');
   const [result, setResult] = useState<LabRunResult | null>(null);
   const [comparison, setComparison] = useState<LabComparison | null>(null);
   const [progress, setProgress] = useState<ProgressRow | null>(null);
@@ -36,8 +37,11 @@ export function useModule(moduleKey: string) {
     setBusy(true);
     setError('');
     setComparison(null);
+    setResult(null);
+    const submitted = input;
     try {
-      const r = await api.run(moduleKey, mode, input);
+      const r = await api.run(moduleKey, mode, submitted);
+      setExecutedInput(submitted);
       setResult(r.result);
       setProgress(r.progress);
     } catch (e) {
@@ -51,8 +55,11 @@ export function useModule(moduleKey: string) {
     setBusy(true);
     setError('');
     setResult(null);
+    setComparison(null);
+    const submitted = input;
     try {
-      const r = await api.compare(moduleKey, input);
+      const r = await api.compare(moduleKey, submitted);
+      setExecutedInput(submitted);
       setComparison({ vulnerable: r.vulnerable, secure: r.secure });
       setProgress(r.progress);
     } catch (e) {
@@ -64,7 +71,7 @@ export function useModule(moduleKey: string) {
 
   return {
     mod, error, tab, setTab,
-    mode, setMode, input, setInput,
+    mode, setMode, input, setInput, executedInput,
     result, comparison, progress, busy,
     run, compare,
   };
