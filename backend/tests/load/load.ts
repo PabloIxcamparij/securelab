@@ -6,18 +6,59 @@ import type { Repository } from '../../src/domain.js';
 import { hashPassword } from '../../src/security/password.js';
 import { startServer, type TestClient } from '../helpers.js';
 
+import pg from 'pg';
+
+import {
+  getTestDatabaseUrl,
+  assertTestDatabase
+} from '../testDataBase.js';
+
+
 const USERS = Number(process.env.LOAD_USERS ?? 35);
 const ROUNDS = Number(process.env.LOAD_ROUNDS ?? 3);
 const LIMIT_MS = 5000;
 const N = 2 ** 15;
 
-const repo: Repository | undefined = process.env.DATABASE_URL ? PgRepository.fromUrl(process.env.DATABASE_URL) : undefined;
+/**
+ * Carga concurrente de usuarios para RNF-05.
+ * Cada usuario inicia sesión y realiza varias operaciones típicas de práctica.
+ * 
+ */
+
+let repo: Repository | undefined;
+
+if (process.env.TEST_DATABASE_URL?.trim()) {
+
+  const url = getTestDatabaseUrl();
+
+  const pool = new pg.Pool({
+    connectionString: url
+  });
+
+  try {
+
+    await assertTestDatabase(pool);
+
+    repo = new PgRepository(pool);
+
+  } catch (error) {
+
+    await pool.end();
+
+    throw error;
+
+  }
+}
+
+/** */
+
+
 const srv = await startServer({ repo, config: { scryptN: N } });
 const password = 'Carga-Concurrente-2026';
 const hash = await hashPassword(password, N);
 const stamp = Date.now();
 for (let i = 0; i < USERS; i++) {
-  await srv.repo.createUser({ email: `carga${i}-${stamp}@fidelitas.ac.cr`, displayName: `Carga ${i}`, role: 'estudiante', passwordHash: hash });
+  await srv.repo.createUser({ email: `carga${i}-${stamp}@fidelitas.ac.cr`, displayName: `Carga ${i}`, role: 'estudiante', passwordHash: hash, teacherId: null });
 }
 
 const samples: Record<string, number[]> = {};

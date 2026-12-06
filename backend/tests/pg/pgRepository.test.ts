@@ -9,56 +9,90 @@ import { PgRepository } from '../../src/db/pgRepository.js';
 import { repositoryContract } from '../repositoryContract.js';
 import { startServer } from '../helpers.js';
 
-const url = process.env.DATABASE_URL;
-if (!url) {
-  test('PostgreSQL', { skip: 'DATABASE_URL no configurado' }, () => {});
-} else {
-  const pool = new pg.Pool({ connectionString: url });
-  const schema = readFileSync(new URL('../../src/db/schema.sql', import.meta.url), 'utf8');
+import {
+  getTestDatabaseUrl,
+  assertTestDatabase
+} from '../testDataBase.ts';
 
-  async function freshRepo(): Promise<PgRepository> {
-    await pool.query('DROP TABLE IF EXISTS audit_log, module_progress, modules, users CASCADE');
-    for (const stmt of schema.split(';').map((s) => s.replace(/^\s*--.*$/gm, '').trim()).filter(Boolean)) {
-      await pool.query(stmt);
-    }
+
+const url = getTestDatabaseUrl();
+
+const pool = new pg.Pool({ connectionString: url });
+const schema = readFileSync(new URL('../../src/db/schema.sql', import.meta.url), 'utf8');
+
+async function freshRepo(): Promise<PgRepository> {
+
+  const client = await pool.connect();
+
+  try {
+
+    await assertTestDatabase(client);
+
+    await client.query('BEGIN');
+
+    await client.query('SET LOCAL search_path TO public');
+
+    await client.query(`
+      DROP TABLE IF EXISTS
+        public.audit_log,
+        public.module_progress,
+        public.modules,
+        public.users
+    `);
+
+    await client.query(schema);
+
+    await client.query('COMMIT');
+
     return new PgRepository(pool);
+
+  } catch (error) {
+
+    await client.query('ROLLBACK').catch(() => {});
+
+    throw error;
+
+  } finally {
+
+    client.release();
+
   }
-
-  after(async () => pool.end());
-
-  repositoryContract('postgresql', freshRepo);
-
-  test('[postgresql] restricciones del esquema: rol válido y correo en minúsculas', async () => {
-    await freshRepo();
-    await assert.rejects(pool.query("INSERT INTO users (email, display_name, password_hash, role) VALUES ('x@y.cr','X','h','root')"));
-    await assert.rejects(pool.query("INSERT INTO users (email, display_name, password_hash, role) VALUES ('X@Y.CR','X','h','estudiante')"));
-  });
-
-  test('[postgresql] un valor malicioso se almacena como texto gracias a los parámetros', async () => {
-    const repo = await freshRepo();
-    const evil = "x'); drop table users; --@test.cr";
-    await repo.createUser({ email: evil, displayName: 'Evil', passwordHash: 'h', role: 'estudiante' });
-    assert.equal((await repo.findUserByEmail(evil))?.email, evil);
-    assert.equal((await repo.listUsers()).length, 1, 'la tabla users sigue existiendo');
-  });
-
-  test('[postgresql] flujo completo por HTTP: registro, laboratorio, progreso y bitácora', async () => {
-    const repo = await freshRepo();
-    const srv = await startServer({ repo });
-    try {
-      const c = srv.client();
-      assert.equal((await c.post('/api/auth/register', { email: 'pg@fidelitas.ac.cr', displayName: 'Prueba PG', password: 'Clave larga y segura' })).status, 201);
-      assert.equal((await c.login('pg@fidelitas.ac.cr', 'Clave larga y segura')).status, 200);
-      await c.post('/api/labs/sqli/compare', { input: "' OR 1=1 --" });
-      await c.post('/api/modules/sqli/theory-viewed');
-      const p = await c.get('/api/progress');
-      assert.equal(p.body.completed, 1);
-      const { rows } = await pool.query("SELECT count(*)::int AS n FROM audit_log WHERE action = 'auth.login.success'");
-      assert.equal(Number(rows[0].n), 1);
-      const health = await c.get('/api/health');
-      assert.equal(health.body.database, true);
-    } finally {
-      await srv.close();
-    }
-  });
 }
+
+after(async () => pool.end());
+
+repositoryContract('postgresql', freshRepo);
+
+test('[postgresql] restricciones del esquema: rol válido y correo en minúsculas', async () => {
+  await freshRepo();
+  await assert.rejects(pool.query("INSERT INTO users (email, display_name, password_hash, role) VALUES ('x@y.cr','X','h','root')"));
+  await assert.rejects(pool.query("INSERT INTO users (email, display_name, password_hash, role) VALUES ('X@Y.CR','X','h','estudiante')"));
+});
+
+test('[postgresql] un valor malicioso se almacena como texto gracias a los parámetros', async () => {
+  const repo = await freshRepo();
+  const evil = "x'); drop table users; --@test.cr";
+  await repo.createUser({ email: evil, displayName: 'Evil', passwordHash: 'h', role: 'estudiante', teacherId: null });
+  assert.equal((await repo.findUserByEmail(evil))?.email, evil);
+  assert.equal((await repo.listUsers()).length, 1, 'la tabla users sigue existiendo');
+});
+
+test('[postgresql] flujo completo por HTTP: registro, laboratorio, progreso y bitácora', async () => {
+  const repo = await freshRepo();
+  const srv = await startServer({ repo });
+  try {
+    const c = srv.client();
+    assert.equal((await c.post('/api/auth/register', { email: 'pg@fidelitas.ac.cr', displayName: 'Prueba PG', password: 'Clave larga y segura' })).status, 201);
+    assert.equal((await c.login('pg@fidelitas.ac.cr', 'Clave larga y segura')).status, 200);
+    await c.post('/api/labs/sqli/compare', { input: "' OR 1=1 --" });
+    await c.post('/api/modules/sqli/theory-viewed');
+    const p = await c.get('/api/progress');
+    assert.equal(p.body.completed, 1);
+    const { rows } = await pool.query("SELECT count(*)::int AS n FROM audit_log WHERE action = 'auth.login.success'");
+    assert.equal(Number(rows[0].n), 1);
+    const health = await c.get('/api/health');
+    assert.equal(health.body.database, true);
+  } finally {
+    await srv.close();
+  }
+});
