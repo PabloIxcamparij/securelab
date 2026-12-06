@@ -9,6 +9,9 @@ interface SqliState {
   visibleRows: Set<string>;
 }
 
+// Semilla de la base de datos ficticia,
+// con productos visibles y ocultos.
+
 const SEED = `
 CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, category TEXT, price REAL, visible INTEGER);
 INSERT INTO products VALUES
@@ -25,7 +28,7 @@ INSERT INTO lab_users VALUES
   (3, 'pedro.ficticio', 'Ficticio#Pedro77', 'cliente');
 `;
 
-const VULNERABLE_CODE = `// ❌ Vulnerable: la entrada se concatena dentro del texto SQL
+const VULNERABLE_CODE = `// Vulnerable: la entrada se concatena dentro del texto SQL
 app.get('/productos', (req, res) => {
   const q = req.query.buscar;
   const sql = "SELECT id, name, category, price FROM products " +
@@ -33,7 +36,7 @@ app.get('/productos', (req, res) => {
   res.json(db.prepare(sql).all());
 });`;
 
-const SECURE_CODE = `// ✅ Seguro: consulta parametrizada + validación de longitud
+const SECURE_CODE = `// Seguro: consulta parametrizada + validación de longitud
 app.get('/productos', (req, res) => {
   const q = String(req.query.buscar ?? '');
   if (q.length > 60) return res.status(400).json({ error: 'Búsqueda demasiado larga' });
@@ -43,7 +46,10 @@ app.get('/productos', (req, res) => {
   res.json(db.prepare(sql).all(term));   // el valor viaja separado del código SQL
 });`;
 
+// Convierte el resultado de la consulta a un array de objetos planos
+
 const plain = (rows: unknown[]) => rows.map((r) => ({ ...(r as Record<string, unknown>) }));
+
 
 export const sqliLab: LabDefinition<SqliState> = {
   key: 'sqli',
@@ -96,6 +102,15 @@ export const sqliLab: LabDefinition<SqliState> = {
     state.db.close();
   },
 
+  /**
+   * Simula la ejecución de la consulta SQL vulnerable o segura,
+   * según el modo del laboratorio.
+   * @param state Estado del laboratorio.
+   * @param mode Modo del laboratorio.
+   * @param input Entrada del usuario.
+   * @returns Resultado de la ejecución.
+   */
+
   run(state, mode: LabMode, input: string): LabRunResult {
     if (mode === 'vulnerable') {
       const sql = `SELECT id, name, category, price FROM products WHERE visible = 1 AND name LIKE '%${input}%'`;
@@ -104,6 +119,7 @@ export const sqliLab: LabDefinition<SqliState> = {
         const leaked = rows.filter((r) => !state.visibleRows.has(JSON.stringify(r)));
         return {
           mode,
+          countsForProgress: true,
           exploited: leaked.length > 0,
           blocked: false,
           httpStatus: 200,
@@ -115,30 +131,51 @@ export const sqliLab: LabDefinition<SqliState> = {
               : `Consulta ejecutada: ${rows.length} resultado(s).`,
         };
       } catch (err) {
+
+        const message = (err as Error).message;
+
+        const expectedSqlError =
+          /syntax error|unrecognized token|incomplete input|no such table|no such column/i
+            .test(message);
+
         return {
           mode,
-          exploited: true,
+          countsForProgress: expectedSqlError,
+          exploited: expectedSqlError,
           blocked: false,
           httpStatus: 500,
           operation: sql,
           rows: [],
-          error: (err as Error).message,
-          summary: 'El servidor expuso el error interno de la base de datos (divulgación de información).',
+          error: message,
+          summary: expectedSqlError
+            ? 'El servidor expuso el error interno de la base de datos.'
+            : 'La simulación no pudo ejecutarse correctamente.',
         };
       }
     }
 
     // Modo seguro
     if (input.length > 60) {
-      return { mode, exploited: false, blocked: true, httpStatus: 400, rows: [], summary: 'Entrada rechazada por validación: supera 60 caracteres.' };
+      return {
+        mode,
+        countsForProgress: false,
+        exploited: false,
+        blocked: true,
+        httpStatus: 400,
+        rows: [],
+        summary: 'Entrada rechazada por validación: supera 60 caracteres.'
+      };
     }
+
     const sql = "SELECT id, name, category, price FROM products WHERE visible = 1 AND name LIKE ? ESCAPE '\\'";
     const term = `%${input.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
     const rows = plain(state.db.prepare(sql).all(term));
     const leaked = rows.filter((r) => !state.visibleRows.has(JSON.stringify(r)));
     const suspicious = /'|--|\bunion\b|\bor\b\s+\d/i.test(input);
+    
     return {
       mode,
+      countsForProgress: leaked.length === 0,
       exploited: leaked.length > 0,
       blocked: suspicious && leaked.length === 0,
       httpStatus: 200,

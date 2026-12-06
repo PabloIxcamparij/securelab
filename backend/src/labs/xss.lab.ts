@@ -23,14 +23,14 @@ export function escapeHtml(value: string): string {
 const ACTIVE_CONTENT =
   /<\s*script|<[^>]+\son[a-z]+\s*=|<[^>]+(?:href|src|action|formaction)\s*=\s*["']?\s*javascript\s*:|<\s*iframe|<\s*object|<\s*embed|srcdoc\s*=/i;
 
-const VULNERABLE_CODE = `// ❌ Vulnerable: el comentario se inserta en el HTML sin codificar
+const VULNERABLE_CODE = `// Vulnerable: el comentario se inserta en el HTML sin codificar
 function renderComments(comments) {
   return comments
     .map(c => '<li><b>' + c.author + '</b>: ' + c.text + '</li>')
     .join('');
 }`;
 
-const SECURE_CODE = `// ✅ Seguro: codificación de salida según el contexto HTML
+const SECURE_CODE = `// Seguro: codificación de salida según el contexto HTML
 const escapeHtml = s => s.replace(/[&<>"'\`=/]/g, c => '&#' + c.charCodeAt(0) + ';');
 
 function renderComments(comments) {
@@ -41,11 +41,14 @@ function renderComments(comments) {
 // + Content-Security-Policy que prohíbe scripts en línea
 // + cookie de sesión HttpOnly (no legible desde JavaScript)`;
 
+// Renderiza la lista de comentarios como HTML, codificando o no según el modo del laboratorio.
+
 export function renderComments(comments: Comment[], mode: LabMode): string {
   const enc = mode === 'secure' ? escapeHtml : (s: string) => s;
   return comments.map((c) => `<li><b>${enc(c.author)}</b>: ${enc(c.text)}</li>`).join('\n');
 }
 
+// Renderiza la página completa del foro de comentarios, con la lista de comentarios y el modo del laboratorio.
 export function renderPage(state: XssState, mode: LabMode): string {
   return `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><title>Foro ficticio</title>
@@ -61,6 +64,14 @@ export function renderPage(state: XssState, mode: LabMode): string {
 ${renderComments(state.comments, mode)}
 </ul></body></html>`;
 }
+
+/**
+ * Simula un laboratorio de Cross-Site Scripting almacenado (XSS) con comentarios de usuarios.
+ * @param state Estado del laboratorio.
+ * @param mode Modo del laboratorio.
+ * @param input Entrada del usuario.
+ * @returns Resultado de la ejecución.
+ */
 
 export const xssLab: LabDefinition<XssState> = {
   key: 'xss',
@@ -122,10 +133,22 @@ export const xssLab: LabDefinition<XssState> = {
   run(state, mode: LabMode, input: string): LabRunResult {
     const max = mode === 'secure' ? 280 : 2000;
     if (input.trim().length === 0) {
-      return { mode, exploited: false, blocked: true, httpStatus: 400, summary: 'El comentario no puede estar vacío.' };
+      return {
+        mode,
+        countsForProgress: false,
+        exploited: false,
+        blocked: true,
+        httpStatus: 400,
+        summary: 'El comentario no puede estar vacío.' };
     }
     if (input.length > max) {
-      return { mode, exploited: false, blocked: true, httpStatus: 400, summary: `Entrada rechazada por validación: supera ${max} caracteres.` };
+      return {
+        mode,
+        countsForProgress: false,
+        exploited: false,
+        blocked: true,
+        httpStatus: 400,
+        summary: `Entrada rechazada por validación: supera ${max} caracteres.` };
     }
     if (state.comments.length >= 30) state.comments.splice(2, 1); // límite de memoria del sandbox
     const comment = { id: state.nextId++, author: 'usted', text: input };
@@ -134,6 +157,7 @@ export const xssLab: LabDefinition<XssState> = {
     const active = ACTIVE_CONTENT.test(html);
     return {
       mode,
+      countsForProgress: mode === 'vulnerable' || !active,
       exploited: active,
       blocked: mode === 'secure' && ACTIVE_CONTENT.test(input),
       httpStatus: 201,

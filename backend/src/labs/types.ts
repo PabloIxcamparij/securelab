@@ -9,7 +9,11 @@ export interface LabRunResult {
   mode: LabMode;
   /** true si el ataque tuvo efecto (fuga de datos, script activo, acceso indebido). */
   exploited: boolean;
+
+  /** true si el resultado del laboratorio cuenta para el progreso del usuario. */
+  countsForProgress: boolean;
   /** true si un control de seguridad detuvo la entrada. */
+  
   blocked: boolean;
   summary: string;
   httpStatus?: number;

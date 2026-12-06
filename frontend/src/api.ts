@@ -36,6 +36,7 @@ export interface ModuleDetail extends Omit<ModuleSummary, 'enabled' | 'completed
 
 export interface LabRunResult {
   mode: LabMode;
+  countsForProgress: boolean;
   exploited: boolean;
   blocked: boolean;
   summary: string;
@@ -88,29 +89,48 @@ export const api = {
   module: (key: string) => request<{ module: ModuleDetail }>('GET', `/modules/${encodeURIComponent(key)}`),
   theoryViewed: (key: string) => request<{ progress: ProgressRow }>('POST', `/modules/${encodeURIComponent(key)}/theory-viewed`),
 
+  // Rutas de laboratorios
   run: (key: string, mode: LabMode, input: string) =>
-    request<{ result: LabRunResult; progress: ProgressRow }>('POST', `/labs/${encodeURIComponent(key)}/run`, { mode, input }),
-  compare: (key: string, input: string) =>
-    request<{ vulnerable: LabRunResult; secure: LabRunResult; progress: ProgressRow }>('POST', `/labs/${encodeURIComponent(key)}/compare`, { input }),
+    request<{
+      result: LabRunResult;
+      progress: ProgressRow | null;
+    }>(
+      'POST',
+      `/labs/${encodeURIComponent(key)}/run`,
+      { mode, input }
+    ),
 
+  compare: (key: string, input: string) =>
+    request<{
+      vulnerable: LabRunResult;
+      secure: LabRunResult;
+      progress: ProgressRow | null;
+    }>(
+      'POST',
+      `/labs/${encodeURIComponent(key)}/compare`,
+      { input }
+    ),
+
+
+  // Rutas de administración
   progress: () => request<{ total: number; completed: number; progress: ProgressRow[] }>('GET', '/progress'),
-  
+
   allProgress: () =>
-  request<{
-    total: number;
-    students: StudentTracking[];
-  }>('GET', '/progress/all'),
+    request<{
+      total: number;
+      students: StudentTracking[];
+    }>('GET', '/progress/all'),
 
   assignTeacher: (
-  studentId: number,
-  teacherId: number | null
-) =>
-  request<{ user: User }>(
-    'PATCH',
-    `/admin/users/${studentId}/teacher`,
-    { teacherId }
-  ),
- 
+    studentId: number,
+    teacherId: number | null
+  ) =>
+    request<{ user: User }>(
+      'PATCH',
+      `/admin/users/${studentId}/teacher`,
+      { teacherId }
+    ),
+
   resetLabs: () => request<{ ok: boolean; resetSandboxes: number; usersPreserved: boolean }>('POST', '/admin/labs/reset', { confirm: true }),
   toggleModule: (key: string, enabled: boolean) => request('PATCH', `/admin/modules/${encodeURIComponent(key)}`, { enabled }),
   users: () => request<{ users: Array<User & { createdAt: string }> }>('GET', '/admin/users'),

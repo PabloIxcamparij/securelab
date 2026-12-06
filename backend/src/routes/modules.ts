@@ -70,12 +70,38 @@ export function labRoutes(ctx: AppContext): Router {
   }
 
   /** Aísla fallos (RNF-09): un error dentro de un laboratorio no afecta al resto de la API. */
-  function safeRun(def: LabDefinition, userId: number, mode: 'vulnerable' | 'secure', input: string): LabRunResult {
+  function safeRun(
+    def: LabDefinition,
+    userId: number,
+    mode: 'vulnerable' | 'secure',
+    input: string
+  ): LabRunResult {
+
     try {
-      return def.run(sandboxes.get(userId, def), mode, input);
+
+      return def.run(
+        sandboxes.get(userId, def),
+        mode,
+        input
+      );
+
     } catch (err) {
-      sandboxes.reset({ userId, labKey: def.key });
-      return { mode, exploited: false, blocked: false, httpStatus: 500, summary: 'El laboratorio falló y se restableció su entorno.', error: (err as Error).message };
+
+      sandboxes.reset({
+        userId,
+        labKey: def.key
+      });
+
+      return {
+        mode,
+        countsForProgress: false,
+        exploited: false,
+        blocked: false,
+        httpStatus: 500,
+        summary: 'El laboratorio falló y se restableció su entorno.',
+        error: (err as Error).message
+      };
+
     }
   }
 
@@ -91,23 +117,118 @@ export function labRoutes(ctx: AppContext): Router {
     router.use(`/${def.key}`, sub);
   }
 
+
+  /**
+   * Ruta para ejecutar un laboratorio en modo vulnerable o seguro. La entrada del usuario se pasa en el cuerpo de la petición como JSON:
+   * {
+   *   "input": "entrada del usuario",
+   *   "mode": "vulnerable" | "secure"
+   * }
+   * 
+   * La interfaz pueda comparar el resultado de ambos modos con la misma entrada.
+   */
+
   router.post('/:key/run', async (req, res) => {
+
     const def = await lab(String(req.params.key));
     const mode = validateMode(asObject(req.body).mode);
-    const result = safeRun(def, req.user!.id, mode, readInput(req));
-    const progress = await repo.markProgress(req.user!.id, def.key, mode === 'vulnerable' ? 'vulnerable' : 'secure');
-    res.json({ result, progress });
+    const userId = req.user!.id;
+
+    const result = safeRun(
+      def,
+      userId,
+      mode,
+      readInput(req)
+    );
+
+    const progress = result.countsForProgress === true
+
+      ? await repo.markProgress(
+        userId,
+        def.key,
+        mode === 'vulnerable' ? 'vulnerable' : 'secure'
+      )
+
+      : (await repo.getProgress(userId))
+        .find(p => p.moduleKey === def.key) ?? null;
+
+    res.json({
+      result,
+      progress
+    });
+
   });
 
+  /**
+   * Ruta para comparar el resultado de ejecutar un laboratorio en modo vulnerable y seguro con la misma entrada. La entrada del usuario se pasa en el cuerpo de la petición como JSON:
+   * 
+   */
+
   router.post('/:key/compare', async (req, res) => {
+
     const def = await lab(String(req.params.key));
     const input = readInput(req);
-    const vulnerable = safeRun(def, req.user!.id, 'vulnerable', input);
-    const secure = safeRun(def, req.user!.id, 'secure', input);
-    await repo.markProgress(req.user!.id, def.key, 'vulnerable');
-    await repo.markProgress(req.user!.id, def.key, 'secure');
-    const progress = await repo.markProgress(req.user!.id, def.key, 'compared');
-    res.json({ vulnerable, secure, progress });
+    const userId = req.user!.id;
+
+    const vulnerable = safeRun(
+      def,
+      userId,
+      'vulnerable',
+      input
+    );
+
+    const secure = safeRun(
+      def,
+      userId,
+      'secure',
+      input
+    );
+
+    // Registrar el escenario vulnerable si fue válido.
+    if (vulnerable.countsForProgress === true) {
+
+      await repo.markProgress(
+        userId,
+        def.key,
+        'vulnerable'
+      );
+
+    }
+
+    // Registrar el escenario seguro si fue válido.
+    if (secure.countsForProgress === true) {
+
+      await repo.markProgress(
+        userId,
+        def.key,
+        'secure'
+      );
+
+    }
+
+    // Acreditar la comparación únicamente si ambos fueron válidos.
+    if (
+      vulnerable.countsForProgress === true &&
+      secure.countsForProgress === true
+    ) {
+
+      await repo.markProgress(
+        userId,
+        def.key,
+        'compared'
+      );
+
+    }
+
+    const progress = (await repo.getProgress(userId))
+      .find(p => p.moduleKey === def.key) ?? null;
+
+    res.json({
+      vulnerable,
+      secure,
+      progress
+    });
+
   });
 
   return router;

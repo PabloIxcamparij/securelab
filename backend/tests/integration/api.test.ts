@@ -99,96 +99,96 @@ describe('Autorización por rol (RN-02)', () => {
     assert.ok(audit.some((a) => a.action === 'authz.denied'));
   });
 
-test('CP-10 el docente solo consulta sus estudiantes', async () => {
+  test('CP-10 el docente solo consulta sus estudiantes', async () => {
 
-  const admin = await srv.createUser(
-    'admin10@fidelitas.ac.cr', 'administrador'
-  );
+    const admin = await srv.createUser(
+      'admin10@fidelitas.ac.cr', 'administrador'
+    );
 
-  const doc = await srv.createUser(
-    'doc10@fidelitas.ac.cr', 'docente'
-  );
+    const doc = await srv.createUser(
+      'doc10@fidelitas.ac.cr', 'docente'
+    );
 
-  const doc2 = await srv.createUser(
-    'doc11@fidelitas.ac.cr', 'docente'
-  );
+    const doc2 = await srv.createUser(
+      'doc11@fidelitas.ac.cr', 'docente'
+    );
 
-  await srv.createUser(
-    'est10@fidelitas.ac.cr', 'estudiante'
-  );
+    await srv.createUser(
+      'est10@fidelitas.ac.cr', 'estudiante'
+    );
 
-  await srv.createUser(
-    'est11@fidelitas.ac.cr', 'estudiante'
-  );
+    await srv.createUser(
+      'est11@fidelitas.ac.cr', 'estudiante'
+    );
 
-  const teacher = await srv.repo.findUserByEmail(
-    'doc10@fidelitas.ac.cr'
-  );
+    const teacher = await srv.repo.findUserByEmail(
+      'doc10@fidelitas.ac.cr'
+    );
 
-  const teacher2 = await srv.repo.findUserByEmail(
-    'doc11@fidelitas.ac.cr'
-  );
+    const teacher2 = await srv.repo.findUserByEmail(
+      'doc11@fidelitas.ac.cr'
+    );
 
-  const student = await srv.repo.findUserByEmail(
-    'est10@fidelitas.ac.cr'
-  );
+    const student = await srv.repo.findUserByEmail(
+      'est10@fidelitas.ac.cr'
+    );
 
-  const student2 = await srv.repo.findUserByEmail(
-    'est11@fidelitas.ac.cr'
-  );
+    const student2 = await srv.repo.findUserByEmail(
+      'est11@fidelitas.ac.cr'
+    );
 
-  assert.equal(
-    (await admin.patch(
-      `/api/admin/users/${student!.id}/teacher`,
-      { teacherId: teacher!.id }
-    )).status,
-    200
-  );
+    assert.equal(
+      (await admin.patch(
+        `/api/admin/users/${student!.id}/teacher`,
+        { teacherId: teacher!.id }
+      )).status,
+      200
+    );
 
-  assert.equal(
-    (await admin.patch(
-      `/api/admin/users/${student2!.id}/teacher`,
-      { teacherId: teacher2!.id }
-    )).status,
-    200
-  );
+    assert.equal(
+      (await admin.patch(
+        `/api/admin/users/${student2!.id}/teacher`,
+        { teacherId: teacher2!.id }
+      )).status,
+      200
+    );
 
-  const result = await doc.get('/api/progress/all');
+    const result = await doc.get('/api/progress/all');
 
-  assert.equal(result.status, 200);
+    assert.equal(result.status, 200);
 
-  assert.deepEqual(
-    result.body.students.map(
-      (s: { studentId: number }) => s.studentId
-    ),
-    [student!.id]
-  );
+    assert.deepEqual(
+      result.body.students.map(
+        (s: { studentId: number }) => s.studentId
+      ),
+      [student!.id]
+    );
 
-  const result2 = await doc2.get('/api/progress/all');
+    const result2 = await doc2.get('/api/progress/all');
 
-  assert.deepEqual(
-    result2.body.students.map(
-      (s: { studentId: number }) => s.studentId
-    ),
-    [student2!.id]
-  );
+    assert.deepEqual(
+      result2.body.students.map(
+        (s: { studentId: number }) => s.studentId
+      ),
+      [student2!.id]
+    );
 
-  assert.equal(
-    (await doc.patch(
-      `/api/admin/users/${student2!.id}/teacher`,
-      { teacherId: teacher!.id }
-    )).status,
-    403
-  );
+    assert.equal(
+      (await doc.patch(
+        `/api/admin/users/${student2!.id}/teacher`,
+        { teacherId: teacher!.id }
+      )).status,
+      403
+    );
 
-  assert.equal(
-    (await doc.post(
-      '/api/admin/labs/reset',
-      { confirm: true }
-    )).status,
-    403
-  );
-});
+    assert.equal(
+      (await doc.post(
+        '/api/admin/labs/reset',
+        { confirm: true }
+      )).status,
+      403
+    );
+  });
 });
 
 describe('Catálogo y contenido (RF-03, RF-08)', () => {
@@ -207,8 +207,6 @@ describe('Catálogo y contenido (RF-03, RF-08)', () => {
       assert.ok(body.module.theory.description.length > 50);
       assert.ok(body.module.theory.impact.length >= 3);
       assert.ok(body.module.theory.prevention.length >= 3);
-      assert.ok(body.module.code.vulnerable.includes('❌'));
-      assert.ok(body.module.code.secure.includes('✅'));
       assert.equal(body.module.run, undefined, 'no expone funciones internas');
     }
     assert.equal((await c.get('/api/modules/inexistente')).status, 404);
@@ -312,6 +310,8 @@ describe('Aislamiento y resiliencia (RNF-01, RNF-03, RNF-09)', () => {
       assert.equal(r.body.result.httpStatus, 500);
       assert.equal((await c.post('/api/labs/sqli/run', { mode: 'secure', input: 'mouse' })).status, 200);
       assert.equal((await c.get('/api/auth/me')).status, 200);
+      assert.equal(r.body.result.countsForProgress, false);
+      assert.equal(r.body.progress, null);
     } finally {
       await s2.close();
     }
@@ -359,6 +359,101 @@ describe('Progreso y restablecimiento (RF-09 a RF-11, RN-06)', () => {
     assert.ok(prog.body.progress.some((p: { theoryViewedAt: string | null }) => p.theoryViewedAt), 'progreso conservado');
     assert.ok((await srv.repo.listAudit(50)).some((a) => a.action === 'admin.labs.reset'));
   });
+
+  test('CP-29 las simulaciones inválidas no acreditan progreso', async () => {
+
+    const c = await srv.createUser(
+      'prog29@fidelitas.ac.cr',
+      'estudiante'
+    );
+
+    const r = await c.post('/api/labs/xss/compare', {
+      input: ''
+    });
+
+    assert.equal(r.status, 200);
+
+    assert.equal(
+      r.body.vulnerable.countsForProgress,
+      false
+    );
+
+    assert.equal(
+      r.body.secure.countsForProgress,
+      false
+    );
+
+    assert.equal(r.body.progress, null);
+
+    await c.post('/api/modules/xss/theory-viewed');
+
+    const p = await c.get('/api/progress');
+
+    assert.equal(p.body.completed, 0);
+
+    const progress = p.body.progress.find(
+      (p: { moduleKey: string }) => p.moduleKey === 'xss'
+    );
+
+    assert.equal(progress.vulnerableRunAt, null);
+    assert.equal(progress.secureRunAt, null);
+    assert.equal(progress.comparedAt, null);
+    assert.equal(progress.completedAt, null);
+
+  });
+
+  test('CP-30 un ataque neutralizado acredita progreso', async () => {
+
+    const c = await srv.createUser(
+      'prog30@fidelitas.ac.cr',
+      'estudiante'
+    );
+
+    const r = await c.post('/api/labs/access/compare', {
+      input: '4'
+    });
+
+    assert.equal(r.status, 200);
+
+    assert.equal(r.body.vulnerable.countsForProgress, true);
+    assert.equal(r.body.secure.countsForProgress, true);
+    assert.equal(r.body.secure.httpStatus, 403);
+
+    assert.ok(r.body.progress.vulnerableRunAt);
+    assert.ok(r.body.progress.secureRunAt);
+    assert.ok(r.body.progress.comparedAt);
+
+    assert.equal(r.body.progress.completedAt, null);
+
+    await c.post('/api/modules/access/theory-viewed');
+
+    const p = await c.get('/api/progress');
+
+    assert.equal(p.body.completed, 1);
+
+  });
+
+  test('CP-31 una comparación incompleta no acredita ambos escenarios', async () => {
+
+    const c = await srv.createUser(
+      'prog31@fidelitas.ac.cr',
+      'estudiante'
+    );
+
+    const r = await c.post('/api/labs/xss/compare', {
+      input: 'a'.repeat(281)
+    });
+
+    assert.equal(r.body.vulnerable.countsForProgress, true);
+    assert.equal(r.body.secure.countsForProgress, false);
+
+    assert.ok(r.body.progress.vulnerableRunAt);
+    assert.equal(r.body.progress.secureRunAt, null);
+    assert.equal(r.body.progress.comparedAt, null);
+    assert.equal(r.body.progress.completedAt, null);
+
+  });
+
 });
 
 describe('Configuración segura (A02:2025)', () => {
@@ -396,7 +491,7 @@ describe('Extensibilidad (RNF-10)', () => {
       summary: 'Módulo agregado para verificar RNF-10', theory: { description: 'd', impact: ['i'], prevention: ['p'] },
       code: { language: 'js', vulnerable: '❌', secure: '✅' }, input: { label: 'x', placeholder: 'x', samples: [] },
       createState: () => ({ n: 0 }),
-      run: (s, mode, input) => ({ mode, exploited: mode === 'vulnerable', blocked: mode === 'secure', summary: `${input}:${++s.n}` }),
+      run: (s, mode, input) => ({ mode, exploited: mode === 'vulnerable', blocked: mode === 'secure', summary: `${input}:${++s.n}`, countsForProgress: true }),
     };
     const s2 = await startServer({ labs: [...defaultLabs, demo] });
     try {

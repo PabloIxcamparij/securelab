@@ -22,13 +22,13 @@ export function ModulePage({ moduleKey }: { moduleKey: string }) {
     setError('');
     theoryMarked.current = false;
     api.module(moduleKey).then((r) => setMod(r.module)).catch((e) => setError(e.message));
-    api.progress().then((r) => setProgress(r.progress.find((p) => p.moduleKey === moduleKey) ?? null)).catch(() => {});
+    api.progress().then((r) => setProgress(r.progress.find((p) => p.moduleKey === moduleKey) ?? null)).catch(() => { });
   }, [moduleKey]);
 
   useEffect(() => {
     if (tab === 'teoria' && mod && !theoryMarked.current) {
       theoryMarked.current = true;
-      api.theoryViewed(moduleKey).then((r) => setProgress(r.progress)).catch(() => {});
+      api.theoryViewed(moduleKey).then((r) => setProgress(r.progress)).catch(() => { });
     }
   }, [tab, mod, moduleKey]);
 
@@ -130,9 +130,8 @@ export function ModulePage({ moduleKey }: { moduleKey: string }) {
                     role="radio"
                     aria-checked={mode === m}
                     onClick={() => setMode(m)}
-                    className={`rounded-md px-4 py-1.5 text-sm font-medium ${
-                      mode === m ? (m === 'vulnerable' ? 'bg-red-600 text-white shadow' : 'bg-emerald-600 text-white shadow') : 'text-slate-600'
-                    }`}
+                    className={`rounded-md px-4 py-1.5 text-sm font-medium ${mode === m ? (m === 'vulnerable' ? 'bg-red-600 text-white shadow' : 'bg-emerald-600 text-white shadow') : 'text-slate-600'
+                      }`}
                   >
                     {m === 'vulnerable' ? 'Modo vulnerable' : 'Modo seguro'}
                   </button>
@@ -259,22 +258,50 @@ function ResultPanel({ result, moduleKey }: { result: LabRunResult; moduleKey: s
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={result.mode === 'vulnerable' ? 'red' : 'green'}>{result.mode === 'vulnerable' ? 'Vulnerable' : 'Seguro'}</Badge>
         {result.httpStatus && <Badge>HTTP {result.httpStatus}</Badge>}
-        {result.exploited && <Badge tone="red">Ataque exitoso</Badge>}
-        {result.blocked && <Badge tone="green">Ataque neutralizado</Badge>}
+
+        {result.exploited && (
+          <Badge tone="red">
+            Ataque exitoso
+          </Badge>
+        )}
+
+        {result.blocked && result.countsForProgress && (
+          <Badge tone="green">
+            Ataque neutralizado
+          </Badge>
+        )}
+
+        {!result.countsForProgress && (
+          <Badge tone="amber">
+            Actividad no acreditada
+          </Badge>
+        )}
+
       </div>
+
       <p className="text-sm text-slate-800">{result.summary}</p>
+
       {result.operation && (
         <div>
           <div className="mb-1 text-xs font-medium text-slate-500">{moduleKey === 'xss' ? 'HTML emitido por el servidor' : 'Operación ejecutada'}</div>
           <CodeBlock code={result.operation} />
         </div>
       )}
+
       {result.error && (
         <div>
           <div className="mb-1 text-xs font-medium text-red-600">Mensaje de error expuesto al cliente</div>
           <CodeBlock code={result.error} tone="red" />
         </div>
       )}
+
+      {!result.countsForProgress && (
+        <Alert tone="error">
+          Esta ejecución no acredita progreso académico.
+          Verifique los datos introducidos e intente nuevamente.
+        </Alert>
+      )}
+
       {result.rows && result.rows.length > 0 && <RowsTable rows={result.rows} />}
       {result.data !== undefined && <CodeBlock code={JSON.stringify(result.data, null, 2)} />}
       {result.renderUrl && (

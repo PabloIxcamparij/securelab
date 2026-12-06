@@ -16,14 +16,14 @@ interface AccessState {
   invoices: Invoice[];
 }
 
-const VULNERABLE_CODE = `// ❌ Vulnerable: confía en el id de la URL y no verifica al propietario
+const VULNERABLE_CODE = `// Vulnerable: confía en el id de la URL y no verifica al propietario
 app.get('/api/facturas/:id', requireLogin, (req, res) => {
   const factura = facturas.find(f => f.id === Number(req.params.id));
   if (!factura) return res.status(404).json({ error: 'No existe' });
   res.json(factura);
 });`;
 
-const SECURE_CODE = `// ✅ Seguro: el servidor compara el usuario autenticado con el propietario
+const SECURE_CODE = `// Seguro: el servidor compara el usuario autenticado con el propietario
 app.get('/api/facturas/:id', requireLogin, (req, res) => {
   const factura = facturas.find(f => f.id === Number(req.params.id));
   if (!factura) return res.status(404).json({ error: 'No existe' });
@@ -90,19 +90,40 @@ export const accessLab: LabDefinition<AccessState> = {
   },
 
   run(state, mode: LabMode, input: string): LabRunResult {
-    const operation = `GET /api/facturas/${input}  (usuario autenticado: ${state.actingUser.username})`;
+    
+    // Formato invalido: no es un número entero de 1 a 6 dígitos
+    const operation = `GET /api/facturas/${input}  (usuario autenticado: ${state.actingUser.username})`;    
     if (!/^\d{1,6}$/.test(input.trim())) {
-      return { mode, exploited: false, blocked: true, httpStatus: 400, operation, summary: 'El identificador debe ser un número entero.' };
+      return {
+        mode,
+        countsForProgress: false,
+        exploited: false,
+        blocked: true,
+        httpStatus: 400,
+        operation,
+        summary: 'El identificador debe ser un número entero.' };
     }
+
+    // Factura inexistente: no hay ninguna con ese id
     const id = Number(input.trim());
     const invoice = state.invoices.find((i) => i.id === id);
     if (!invoice) {
-      return { mode, exploited: false, blocked: false, httpStatus: 404, operation, summary: 'El recurso solicitado no existe.' };
+      return {
+        mode,
+        countsForProgress: true,
+        exploited: false,
+        blocked: false,
+        httpStatus: 404,
+        operation,
+        summary: 'El recurso solicitado no existe.' };
     }
+    
+    // Consulta legítima: la factura pertenece al usuario autenticado o es un administrador
     const isOwner = invoice.ownerId === state.actingUser.id;
     if (mode === 'vulnerable' || isOwner) {
       return {
         mode,
+        countsForProgress: true,
         exploited: !isOwner,
         blocked: false,
         httpStatus: 200,
@@ -113,8 +134,11 @@ export const accessLab: LabDefinition<AccessState> = {
           : `Acceso indebido: se entregó una factura de "${invoice.owner}" sin verificar al propietario.`,
       };
     }
+
+    // Acceso denegado: el usuario autenticado no es el propietario ni un administrador
     return {
       mode,
+      countsForProgress: true,
       exploited: false,
       blocked: true,
       httpStatus: 403,
